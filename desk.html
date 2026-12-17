@@ -1,0 +1,67 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ParkCamera.ai | Permit desk</title>
+<style>
+*{box-sizing:border-box}body{background:#09131c;color:#eef6ff;font:15px/1.55 system-ui;margin:0 auto;padding:24px 5%;max-width:1420px}header,.line{display:flex;align-items:center;gap:16px;justify-content:space-between;flex-wrap:wrap}header{border-bottom:1px solid #2a404f;padding-bottom:18px}header b{font-size:22px;letter-spacing:-1px}em,a{font-style:normal;color:#67eaca}small,label,th,p{color:#aec4d2}h1{font-size:34px;letter-spacing:-1.4px;margin-bottom:0}p{margin:4px 0 20px}section,form{background:#10202d;padding:20px;border:1px solid #29404e;border-radius:14px;margin-bottom:16px;overflow:auto}h2{font-size:19px;margin:0 0 14px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}input,select,button{background:#091722;color:inherit;border:1px solid #436074;padding:10px;border-radius:7px;font:inherit;max-width:100%}input,select{display:block;width:100%;margin:5px 0 12px}button{cursor:pointer;background:#67eaca;color:#08221c;font-weight:650;border:0;padding:10px 16px}button:hover{filter:brightness(1.15)}td button{font-size:13px;margin-right:5px;padding:6px 10px;background:#25485b;color:white}table{border-collapse:collapse;width:100%;white-space:nowrap;text-align:left}th,td{border-top:1px solid #29404e;padding:12px 16px 12px 0}th{font-size:13px;font-weight:500}#map{display:grid;grid-template-columns:repeat(12,1fr);gap:6px;margin-top:14px}#map span{text-align:center;border-radius:6px;background:#19423e;color:#92f4ce;padding:10px 0;font-size:13px}#map .busy{background:#235581;color:white}#map .warn{background:#563a1d;color:#ffce8d}#msg{color:#ffce8d;position:sticky;top:0;background:#09131c;padding:8px 0}#search{width:210px}#summary{color:#67eaca}@media(max-width:760px){.grid{display:block}#map{grid-template-columns:repeat(6,1fr)}}
+</style>
+<header><b>ParkCamera<em>.ai</em></b><small>V0.2 / LOCAL PERMIT DESK</small><a href="/demo" target="_blank" rel="noopener">Open v0.1 simulation ↗</a></header>
+<h1>Lot B</h1><p>Practice with fictional plates only. This desk saves records locally. The simulation runs separately.</p>
+<div id="msg" role="status"></div>
+<section><div class="line"><strong id="summary">Connecting…</strong><small>Green · Free &nbsp; Blue · Permitted &nbsp; Amber · Check permit</small></div><div id="map"></div></section>
+<div class="grid">
+<form id="entry"><h2>Record arrival</h2><label>Plate · leave blank if unreadable<input name="plate" placeholder="DEMO-042" pattern="DEMO-[0-9]{3}"></label>
+<label>Bay<select name="bay" id="bay"></select></label><button>Open visit</button></form>
+<form id="permit"><h2>Register or update a permit</h2><label>Plate<input name="plate" required placeholder="DEMO-042" pattern="DEMO-[0-9]{3}"></label>
+<div class="grid"><label>Fictional unit<input name="unit" required pattern="[0-9]{1,4}" placeholder="204"></label><label>Permit<select name="kind"><option>Resident</option><option value="Visitor">Visitor · 24 hours</option></select></label></div>
+<button>Save permit</button></form></div>
+<section><div class="line"><h2>Visit history</h2><input id="search" type="search" placeholder="Search plate or status" aria-label="Search visits"></div><table><thead><tr><th>Plate</th><th>Bay</th><th>Permit</th><th>Arrival</th><th>Exit</th><th>Duration</th><th>Action</th></tr></thead><tbody id="visits"></tbody></table></section>
+<section><h2>Permits</h2><table><thead><tr><th>Plate</th><th>Unit</th><th>Type</th><th>Expires</th><th>Action</th></tr></thead><tbody id="permits"></tbody></table></section>
+<script>
+const $=id=>document.getElementById(id);
+if(location.hash){sessionStorage.setItem('desk',location.hash.slice(1));history.replaceState(null,'','/')}
+const stamp=t=>t?new Date(t*1000).toLocaleString([],{dateStyle:'short',timeStyle:'short'}):'Open';
+let data={visits:[],permits:[]};
+async function call(op,fields={}){
+ try{
+ const res=await fetch('/api',{method:'POST',headers:{'X-Desk-Key':sessionStorage.getItem('desk')||''},body:new URLSearchParams({op,...fields})});
+ if(!res.ok)throw Error(await res.text());
+ data=await res.json();paint();
+ if(op!=='state')$('msg').textContent=op==='entry'&&!fields.plate?'Review needed · unreadable plate. Use Correct in visit history.':'Saved locally.';
+ }catch(e){$('msg').textContent=e.message}
+}
+function row(target,values){
+ const tr=$(target).insertRow();for(const v of values)tr.insertCell().textContent=v;
+ return tr.insertCell()
+}
+function action(cell,label,fn){
+ const b=document.createElement('button');b.textContent=label;b.onclick=fn;cell.append(b)
+}
+function paint(){
+ const active=data.visits.filter(r=>!r[4]),pending=r=>['Review','Unverified'].includes(r[5]);
+ $('summary').textContent=active.length+' occupied · '+(24-active.length)+' free · '+active.filter(pending).length+' to check';
+ const selected=$('bay').value;
+ for(const id of ['map','bay','visits','permits'])$(id).replaceChildren();
+ for(let i=1;i<=24;i++){
+ const v=active.find(r=>+r[2]===i),s=document.createElement('span');
+ s.textContent='B'+String(i).padStart(2,'0');s.className=v?(pending(v)?'warn':'busy'):'';
+ s.title=v?v[5]:'Free';$('map').append(s);
+ if(!v)$('bay').add(new Option(s.textContent,i,false,String(i)===selected))
+ }
+ $('entry').querySelector('button').disabled=!$('bay').length;
+ for(const [id,plate,bay,start,end,status] of data.visits){
+ if(!(plate+' '+status).toLowerCase().includes($('search').value.toLowerCase()))continue;
+ const m=Math.floor(((end||Date.now()/1000)-start)/60);
+ const cell=row('visits',[plate||'Unreadable','B'+bay.padStart(2,'0'),status,stamp(start),stamp(end),Math.floor(m/60)+'h '+m%60+'m']);
+ if(!end){
+ action(cell,'Correct',()=>{const p=prompt('Fictional plate',plate||'DEMO-');if(p)call('correct',{id,plate:p})});
+ if(plate)action(cell,'Exit',()=>{if(confirm('Record departure for '+plate+' now?'))call('exit',{id,plate})});
+ }}
+ for(const [plate,unit,kind,expires] of data.permits){
+ const cell=row('permits',[plate,unit,kind,expires?stamp(expires):'Until revoked']);
+ action(cell,'Revoke',()=>{if(confirm('Revoke '+plate+'?'))call('revoke',{plate})});
+ }
+ if(!$('visits').rows.length)row('visits',['No matching visits']);
+ if(!$('permits').rows.length)row('permits',['No permits yet']);
+}
+for(const id of ['entry','permit'])$(id).onsubmit=e=>{e.preventDefault();call(id,Object.fromEntries(new FormData(e.target)))};
+$('search').oninput=paint;call('state');setInterval(()=>call('state'),30000)
+</script></html>
