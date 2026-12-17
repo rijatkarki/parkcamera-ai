@@ -1,0 +1,16 @@
+const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');
+const html=fs.readFileSync('index.html','utf8');
+const nodes={};
+for(const [,id] of html.matchAll(/id="(\w+)"/g))nodes[id]={value:'',selectedIndex:0,setAttribute(){}};
+const ctx=vm.createContext({document:{getElementById:id=>nodes[id],querySelector:()=>({})},clearInterval,setInterval});
+for(const block of html.split('<script>').slice(1))vm.runInContext(block.split('</script>')[0],ctx);
+assert.equal(nodes.review.textContent,1);
+nodes.next.onclick();nodes.next.onclick();
+assert.equal(nodes.flag.textContent,'Visitor');
+nodes.next.onclick();assert.match(nodes.records.innerHTML,/2h 35m/);
+assert.equal(nodes.free.textContent,9);
+nodes.reset.onclick();nodes.next.onclick();nodes.permitBtn.onclick();
+assert.equal(nodes.flag.textContent,'Resident');
+nodes.query.value='DEMO-042';nodes.query.oninput();
+assert.equal(nodes.records.innerHTML.split('<tr>').length,2);
+console.log('Dashboard simulation passed');
